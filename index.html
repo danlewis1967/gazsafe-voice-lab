@@ -17,7 +17,7 @@ table{border-collapse:collapse;width:100%}td{padding:6px 8px;border-bottom:1px s
 #log{max-height:260px;overflow:auto;font:13px/1.35 ui-monospace,Consolas,monospace;background:#0f1b27;color:#cfe3f7;border-radius:10px;padding:10px;white-space:pre-wrap}
 select,input[type=range]{font:inherit;max-width:100%}
 </style></head><body>
-<header><h1>GazSafe Voice Lab</h1><small>Test version 0.2 · for trying voice only · not the real app · saves nothing</small></header>
+<header><h1>GazSafe Voice Lab</h1><small>Test version 0.3 · for trying voice only · not the real app · saves nothing</small></header>
 <div id="st" style="position:sticky;top:0;z-index:5;background:#fff;border-bottom:2px solid #1E5BA8;padding:10px 18px;font-weight:600">Ready. Tap a blue button, wait for “Listening…”, then speak.</div>
 <main>
 <div class="tip">Best results: use a hands-free headset or earbuds with a microphone (AirPods or similar), close to your mouth. A boiler or flue fan is loud and the phone's own microphone will mishear.</div>
@@ -76,7 +76,11 @@ function speak(t,done){
   if(!TTS){if(done)done();return;}
   TTS.cancel();var u=new SpeechSynthesisUtterance(t);u.lang='en-GB';u.rate=+$('rate').value;
   var v=voices.filter(function(x){return x.name===$('voice').value})[0];if(v){u.voice=v;u.lang=v.lang;}
-  u.onend=function(){if(done)done();};u.onerror=function(e){status('Could not read aloud: '+(e.error||'blocked'),true);if(done)done();};status('🔊 Reading aloud…');TTS.speak(u);log('said: '+t);}
+  var fin=false;function finish(){if(fin)return;fin=true;clearInterval(poll);status('Finished reading. Ready.');if(done)done();}
+  u.onend=finish;u.onerror=function(e){if(fin)return;fin=true;clearInterval(poll);status('Could not read aloud: '+(e.error||'blocked'),true);if(done)done();};
+  status('🔊 Reading aloud…');TTS.speak(u);log('said: '+t);
+  /* iPhone Safari sometimes forgets to say it has finished, so also check every half second */
+  var started=false,poll=setInterval(function(){if(TTS.speaking)started=true;else if(started||Date.now()-t0>4000)finish();},500),t0=Date.now();}
 $('say').onclick=function(){speak('Is the emergency control accessible? Say pass, fail, or not applicable.')};
 $('say2').onclick=function(){speak(spellReading('0.005')+' millibar. Correct?')};
 /* ---------- listening ---------- */
