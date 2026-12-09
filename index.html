@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>GazSafe Voice Lab</title>
+<style>
+body{font:17px/1.45 system-ui,Segoe UI,Roboto,sans-serif;margin:0;background:#f3f6f9;color:#1b2733}
+header{background:#1E3A55;color:#fff;padding:14px 18px}header h1{margin:0;font-size:20px}header small{opacity:.8}
+main{max-width:760px;margin:0 auto;padding:14px}
+.card{background:#fff;border:1px solid #d9e0e7;border-radius:12px;padding:16px;margin:0 0 14px}
+.card h2{margin:0 0 6px;font-size:18px}.muted{color:#5b6b7a;font-size:14.5px}
+.tip{background:#FFF4D6;border:1px solid #e4c25a;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-weight:600}
+button{font:inherit;min-height:48px;padding:0 18px;border-radius:10px;border:1px solid #9fb1c2;background:#fff;cursor:pointer}
+button.p{background:#1E5BA8;border-color:#1E5BA8;color:#fff;font-weight:600}button.rec{background:#B3261E;border-color:#B3261E;color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.big{font-size:30px;font-weight:700;min-height:42px;word-break:break-all}
+.ok{color:#14603A}.bad{color:#8E2016}
+table{border-collapse:collapse;width:100%}td{padding:6px 8px;border-bottom:1px solid #e4e9ee;vertical-align:top}
+#log{max-height:260px;overflow:auto;font:13px/1.35 ui-monospace,Consolas,monospace;background:#0f1b27;color:#cfe3f7;border-radius:10px;padding:10px;white-space:pre-wrap}
+select,input[type=range]{font:inherit;max-width:100%}
+</style></head><body>
+<header><h1>GazSafe Voice Lab</h1><small>Test version 0.1 · for trying voice only · not the real app · saves nothing</small></header>
+<main>
+<div class="tip">Best results: use a hands-free headset or earbuds with a microphone (AirPods or similar), close to your mouth. A boiler or flue fan is loud and the phone's own microphone will mishear.</div>
+
+<div class="card"><h2>0. What does this phone or computer support?</h2><div id="caps" class="muted">Checking…</div>
+<div class="row"><button id="offl" class="p">Test listening with no signal</button></div>
+<p class="muted">To test offline: turn on Airplane mode (leave Wi-Fi and Bluetooth for your headset off if you can), reload nothing, then press the button above and say a few words. The result says whether listening worked with no connection.</p></div>
+
+<div class="card"><h2>1. Read aloud</h2>
+<p class="muted">The app reading a question to you.</p>
+<div class="row"><label>Voice <select id="voice"></select></label></div>
+<div class="row"><label>Speed <input id="rate" type="range" min="0.6" max="1.4" step="0.1" value="1"></label><span id="rv">1.0</span></div>
+<div class="row"><button id="say" class="p">Read a question</button><button id="say2">Read a pressure back</button></div></div>
+
+<div class="card"><h2>2. Choices (Pass, Fail, Yes, No, N/A)</h2>
+<p class="muted">Tap the microphone, then say one answer. No read-back for choices.</p>
+<div class="row"><button id="c1" class="p">🎤 Say a choice</button></div><div class="big" id="cout"></div></div>
+
+<div class="card"><h2>3. Readings with read-back</h2>
+<p class="muted">Say a reading, for example “nought point nought nought five”, “twenty point five”, “double five”, “eighteen mill bar”. It reads it back and waits for “yes” or “change”.</p>
+<div class="row"><button id="r1" class="p">🎤 Say a reading</button></div><div class="big" id="rout"></div><div class="muted" id="rnote"></div></div>
+
+<div class="card"><h2>4. Serial numbers, one character at a time</h2>
+<p class="muted">Say letters and numbers, for example “A B one two seven”, “alpha bravo one two seven”, “double seven”. It reads each character back.</p>
+<div class="row"><button id="s1" class="p">🎤 Say a serial number</button></div><div class="big" id="sout"></div></div>
+
+<div class="card"><h2>5. Commands</h2>
+<p class="muted">Say one of: next, back, skip, change, repeat, read it, pass, fail, yes, no, N/A, all pass, stop listening.</p>
+<div class="row"><button id="k1" class="p">🎤 Say a command</button></div><div class="big" id="kout"></div></div>
+
+<div class="card"><h2>Results log</h2><p class="muted">Everything heard is shown here, with how sure the phone was. Copy it and send it to Claude after your tests.</p>
+<div id="log"></div><div class="row"><button id="copy">Copy the log</button><button id="clr">Clear</button></div></div>
+</main>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var SR=window.SpeechRecognition||window.webkitSpeechRecognition,TTS=window.speechSynthesis;
+function log(t){var d=$('log');d.textContent+=new Date().toLocaleTimeString('en-GB')+'  '+t+'\n';d.scrollTop=d.scrollHeight;}
+function caps(){
+  var o=[];o.push('Listening (speech recognition): '+(SR?'<b class="ok">available</b>':'<b class="bad">not available in this browser</b>'));
+  o.push('Reading aloud: '+(TTS?'<b class="ok">available</b>':'<b class="bad">not available</b>'));
+  o.push('Connection now: <b>'+(navigator.onLine?'online':'offline')+'</b>');
+  o.push('Browser: '+navigator.userAgent.replace(/</g,''));
+  $('caps').innerHTML=o.join('<br>');log('caps: SR='+!!SR+' TTS='+!!TTS+' online='+navigator.onLine);
+}
+caps();window.addEventListener('online',caps);window.addEventListener('offline',caps);
+/* ---------- reading aloud ---------- */
+var voices=[];
+function loadVoices(){voices=TTS?TTS.getVoices():[];var s=$('voice');s.innerHTML='';
+  var list=voices.slice().sort(function(a,b){return (/en-GB/.test(b.lang)?1:0)-(/en-GB/.test(a.lang)?1:0)});
+  list.forEach(function(v){var o=document.createElement('option');o.value=v.name;o.textContent=v.name+' ('+v.lang+(v.localService?', on this device':', online')+')';s.appendChild(o);});}
+if(TTS){loadVoices();TTS.onvoiceschanged=loadVoices;}
+$('rate').oninput=function(){$('rv').textContent=(+$('rate').value).toFixed(1)};
+function speak(t,done){
+  if(!TTS){if(done)done();return;}
+  TTS.cancel();var u=new SpeechSynthesisUtterance(t);u.lang='en-GB';u.rate=+$('rate').value;
+  var v=voices.filter(function(x){return x.name===$('voice').value})[0];if(v){u.voice=v;u.lang=v.lang;}
+  u.onend=function(){if(done)done();};u.onerror=function(){if(done)done();};TTS.speak(u);log('said: '+t);}
+$('say').onclick=function(){speak('Is the emergency control accessible? Say pass, fail, or not applicable.')};
+$('say2').onclick=function(){speak(spellReading('0.005')+' millibar. Correct?')};
+/* ---------- listening ---------- */
+var cur=null;
+function listen(onres,opts){
+  if(!SR){alert('Listening is not available in this browser. Try Safari on iPhone or Chrome.');return;}
+  if(cur){try{cur.abort()}catch(e){}}
+  var r=new SR();cur=r;r.lang='en-GB';r.interimResults=false;r.maxAlternatives=3;r.continuous=false;
+  r.onresult=function(e){var res=e.results[0],alts=[];for(var i=0;i<res.length;i++)alts.push(res[i].transcript+' ('+Math.round(res[i].confidence*100)+'%)');
+    log('heard: '+alts.join(' | ')+'  [online='+navigator.onLine+']');onres(res[0].transcript,res[0].confidence,alts);};
+  r.onerror=function(e){log('listen error: '+e.error);if(opts&&opts.err)opts.err(e.error);};
+  r.onend=function(){if(opts&&opts.end)opts.end();};
+  try{r.start();log('listening…');}catch(e){log('could not start: '+e.message);}
+}
+$('offl').onclick=function(){listen(function(t){log('OFFLINE TEST heard "'+t+'" while online='+navigator.onLine);alert('Heard: '+t+'\n(connection: '+(navigator.onLine?'online':'offline')+')');},{err:function(er){alert('Listening failed: '+er+'\n(connection: '+(navigator.onLine?'online':'offline')+')');}});};
+/* ---------- choices ---------- */
+function choiceOf(t){t=t.toLowerCase().replace(/[.,!?]/g,'').trim();
+  if(/^(pass|passed|past)$/.test(t))return'Pass';if(/^(fail|failed|fell)$/.test(t))return'Fail';if(/^(yes|yeah|yep)$/.test(t))return'Yes';if(/^(no|nope)$/.test(t))return'No';
+  if(/^(n\/?a|na|not applicable|n a|nay)$/.test(t))return'N/A';return null;}
+$('c1').onclick=function(){var b=$('c1');b.classList.add('rec');listen(function(t){var c=choiceOf(t);$('cout').innerHTML=c?'<span class="ok">'+c+'</span> <small class="muted">(heard “'+t+'”)</small>':'<span class="bad">Not a choice</span> <small class="muted">(heard “'+t+'”)</small>';},{end:function(){b.classList.remove('rec')}});};
+/* ---------- numbers ---------- */
+var W={nought:0,zero:0,oh:0,o:0,one:1,won:1,two:2,to:2,too:2,three:3,four:4,for:4,five:5,six:6,seven:7,eight:8,ate:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
+function parseNumber(t){
+  t=t.toLowerCase().replace(/[,]/g,' ').replace(/\b(milli ?bar|mill ?bar|millibar|mbar|m bar|ppm|percent|per cent|kilowatts?|kw|cubic metres?)\b/g,' ').replace(/\s+/g,' ').trim();
+  var m=t.match(/^-?[\d. ]+$/);if(m&&/\d/.test(t)){return t.replace(/ /g,'');}
+  var parts=t.split(' '),out='',dec=false,mult=1,i=0,tokens=[];
+  for(i=0;i<parts.length;i++){var w=parts[i];
+    if(w==='point'||w==='dot'||w==='decimal'){tokens.push('.');continue;}
+    if(w==='double'&&i+1<parts.length){var d=digitOf(parts[i+1]);if(d!==null){tokens.push(String(d),String(d));i++;continue;}}
+    if(w==='triple'&&i+1<parts.length){var d3=digitOf(parts[i+1]);if(d3!==null){tokens.push(String(d3),String(d3),String(d3));i++;continue;}}
+    if(/^\d+(\.\d+)?$/.test(w)){tokens.push(w);continue;}
+    if(w in W){tokens.push(W[w]);continue;}
+    if(w==='and'||w==='a')continue;
+    return null;}
+  /* tokens: numbers and '.'. Before a point: combine tens+units (twenty five = 25); after a point: digit by digit */
+  var before=[],after=[],seen=false;
+  tokens.forEach(function(k){if(k==='.'){seen=true;}else if(seen)after.push(String(k));else before.push(k);});
+  var whole='',j=0;
+  while(j<before.length){var a=before[j];
+    if(typeof a==='number'&&a>=20&&a%10===0&&j+1<before.length&&typeof before[j+1]==='number'&&before[j+1]>=1&&before[j+1]<=9){whole+=String(a+before[j+1]);j+=2;}
+    else{whole+=String(a);j++;}}
+  if(!whole&&!after.length)return null;
+  return (whole||'0')+(seen?'.'+after.join(''):'');}
+function digitOf(w){if(w in W&&W[w]<10)return W[w];if(/^\d$/.test(w))return +w;return null;}
+function spellReading(s){return String(s).split('').map(function(c){return c==='.'?'point':c==='0'?'nought':c}).join(' ');}
+$('r1').onclick=function(){var b=$('r1');b.classList.add('rec');
+  listen(function(t){var n=parseNumber(t);
+    if(n===null){$('rout').innerHTML='<span class="bad">Could not read a number</span>';$('rnote').textContent='Heard: “'+t+'”';return;}
+    $('rout').textContent=n;$('rnote').textContent='Heard: “'+t+'”. Reading it back…';
+    var f=parseFloat(n);var odd=(f>40||f<0);
+    speak((odd?'That looks unusual. ':'')+spellReading(n)+'. Correct?',function(){
+      listen(function(a){var c=choiceOf(a)||a.toLowerCase();var yes=/^(yes|yeah|yep|correct|right)/.test(c.toLowerCase()),chg=/(change|no|wrong|repeat)/.test(c.toLowerCase());
+        $('rnote').textContent=yes?'Confirmed: '+n:chg?'Change asked for. Say the reading again.':'Heard “'+a+'”. Say yes or change.';log('confirm: '+(yes?'yes':chg?'change':'unclear')+' ('+a+')');});});},
+  {end:function(){b.classList.remove('rec')}});};
+/* ---------- serial numbers ---------- */
+var NATO={alpha:'A',alfa:'A',bravo:'B',charlie:'C',delta:'D',echo:'E',foxtrot:'F',golf:'G',hotel:'H',india:'I',juliet:'J',juliett:'J',kilo:'K',lima:'L',mike:'M',november:'N',oscar:'O',papa:'P',quebec:'Q',romeo:'R',sierra:'S',tango:'T',uniform:'U',victor:'V',whiskey:'W',xray:'X',yankee:'Y',zulu:'Z'};
+function parseSerial(t){var parts=t.toLowerCase().replace(/[.,\-]/g,' ').replace(/\s+/g,' ').trim().split(' '),out='';
+  for(var i=0;i<parts.length;i++){var w=parts[i];
+    if(w==='double'&&parts[i+1]){var c=one(parts[i+1]);if(c){out+=c+c;i++;continue;}}
+    if(w==='triple'&&parts[i+1]){var c3=one(parts[i+1]);if(c3){out+=c3+c3+c3;i++;continue;}}
+    var x=one(w);if(x!==null){out+=x;continue;}
+    if(/^[a-z0-9]+$/.test(w))out+=w.toUpperCase();}
+  return out;}
+function one(w){if(w in NATO)return NATO[w];if(w in W&&W[w]<10)return String(W[w]);if(/^[a-z]$/.test(w))return w.toUpperCase();if(/^\d$/.test(w))return w;return null;}
+$('s1').onclick=function(){var b=$('s1');b.classList.add('rec');listen(function(t){var s=parseSerial(t);$('sout').textContent=s||'—';
+  if(s){var spoken=s.split('').map(function(c){return c==='0'?'zero':c}).join(', ');speak(spoken+'. Correct?');}},{end:function(){b.classList.remove('rec')}});};
+/* ---------- commands ---------- */
+var CMD=['all pass','stop listening','read it','repeat','change','next','back','skip','pass','fail','yes','no','n/a'];
+$('k1').onclick=function(){var b=$('k1');b.classList.add('rec');listen(function(t){var l=t.toLowerCase().replace(/[.,!?]/g,'').trim();
+  var hit=null;CMD.forEach(function(c){if(!hit&&(l===c||l===c.replace('/',' ')||l.replace(/ /g,'')===c.replace(/ /g,'').replace('/','')))hit=c;});
+  if(!hit&&/^(n a|na|not applicable)$/.test(l))hit='n/a';
+  $('kout').innerHTML=hit?'<span class="ok">'+hit+'</span> <small class="muted">(heard “'+t+'”)</small>':'<span class="bad">Not a command</span> <small class="muted">(heard “'+t+'”)</small>';},{end:function(){b.classList.remove('rec')}});};
+$('copy').onclick=function(){var t=$('log').textContent;if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){alert('Copied')});else{var r=document.createRange();r.selectNodeContents($('log'));getSelection().removeAllRanges();getSelection().addRange(r);document.execCommand('copy');alert('Copied')}};
+$('clr').onclick=function(){$('log').textContent=''};
+window._t={parseNumber:parseNumber,parseSerial:parseSerial};
+})();
+</script></body></html>
