@@ -17,7 +17,8 @@ table{border-collapse:collapse;width:100%}td{padding:6px 8px;border-bottom:1px s
 #log{max-height:260px;overflow:auto;font:13px/1.35 ui-monospace,Consolas,monospace;background:#0f1b27;color:#cfe3f7;border-radius:10px;padding:10px;white-space:pre-wrap}
 select,input[type=range]{font:inherit;max-width:100%}
 </style></head><body>
-<header><h1>GazSafe Voice Lab</h1><small>Test version 0.1 · for trying voice only · not the real app · saves nothing</small></header>
+<header><h1>GazSafe Voice Lab</h1><small>Test version 0.2 · for trying voice only · not the real app · saves nothing</small></header>
+<div id="st" style="position:sticky;top:0;z-index:5;background:#fff;border-bottom:2px solid #1E5BA8;padding:10px 18px;font-weight:600">Ready. Tap a blue button, wait for “Listening…”, then speak.</div>
 <main>
 <div class="tip">Best results: use a hands-free headset or earbuds with a microphone (AirPods or similar), close to your mouth. A boiler or flue fan is loud and the phone's own microphone will mishear.</div>
 
@@ -37,7 +38,7 @@ select,input[type=range]{font:inherit;max-width:100%}
 
 <div class="card"><h2>3. Readings with read-back</h2>
 <p class="muted">Say a reading, for example “nought point nought nought five”, “twenty point five”, “double five”, “eighteen mill bar”. It reads it back and waits for “yes” or “change”.</p>
-<div class="row"><button id="r1" class="p">🎤 Say a reading</button></div><div class="big" id="rout"></div><div class="muted" id="rnote"></div></div>
+<div class="row"><button id="r1" class="p">🎤 Say a reading</button></div><div class="big" id="rout"></div><div class="row" id="rconf"></div><div class="muted" id="rnote"></div></div>
 
 <div class="card"><h2>4. Serial numbers, one character at a time</h2>
 <p class="muted">Say letters and numbers, for example “A B one two seven”, “alpha bravo one two seven”, “double seven”. It reads each character back.</p>
@@ -54,6 +55,7 @@ select,input[type=range]{font:inherit;max-width:100%}
 (function(){
 var $=function(i){return document.getElementById(i)};
 var SR=window.SpeechRecognition||window.webkitSpeechRecognition,TTS=window.speechSynthesis;
+function status(t,bad){var s=$('st');s.textContent=t;s.style.color=bad?'#8E2016':'#1b2733';s.style.borderBottomColor=bad?'#B3261E':'#1E5BA8';}
 function log(t){var d=$('log');d.textContent+=new Date().toLocaleTimeString('en-GB')+'  '+t+'\n';d.scrollTop=d.scrollHeight;}
 function caps(){
   var o=[];o.push('Listening (speech recognition): '+(SR?'<b class="ok">available</b>':'<b class="bad">not available in this browser</b>'));
@@ -74,7 +76,7 @@ function speak(t,done){
   if(!TTS){if(done)done();return;}
   TTS.cancel();var u=new SpeechSynthesisUtterance(t);u.lang='en-GB';u.rate=+$('rate').value;
   var v=voices.filter(function(x){return x.name===$('voice').value})[0];if(v){u.voice=v;u.lang=v.lang;}
-  u.onend=function(){if(done)done();};u.onerror=function(){if(done)done();};TTS.speak(u);log('said: '+t);}
+  u.onend=function(){if(done)done();};u.onerror=function(e){status('Could not read aloud: '+(e.error||'blocked'),true);if(done)done();};status('🔊 Reading aloud…');TTS.speak(u);log('said: '+t);}
 $('say').onclick=function(){speak('Is the emergency control accessible? Say pass, fail, or not applicable.')};
 $('say2').onclick=function(){speak(spellReading('0.005')+' millibar. Correct?')};
 /* ---------- listening ---------- */
@@ -84,8 +86,10 @@ function listen(onres,opts){
   if(cur){try{cur.abort()}catch(e){}}
   var r=new SR();cur=r;r.lang='en-GB';r.interimResults=false;r.maxAlternatives=3;r.continuous=false;
   r.onresult=function(e){var res=e.results[0],alts=[];for(var i=0;i<res.length;i++)alts.push(res[i].transcript+' ('+Math.round(res[i].confidence*100)+'%)');
-    log('heard: '+alts.join(' | ')+'  [online='+navigator.onLine+']');onres(res[0].transcript,res[0].confidence,alts);};
-  r.onerror=function(e){log('listen error: '+e.error);if(opts&&opts.err)opts.err(e.error);};
+    status('Heard: “'+res[0].transcript+'”');log('heard: '+alts.join(' | ')+'  [online='+navigator.onLine+']');onres(res[0].transcript,res[0].confidence,alts);};
+  r.onerror=function(e){log('listen error: '+e.error);var m={'not-allowed':'The microphone is blocked. Allow the microphone for this page (Safari: aA menu, Website Settings, Microphone, Allow), then tap the button again.','service-not-allowed':'Listening is switched off on this phone. On iPhone turn on Settings, Siri, Dictation (Enable Dictation), then try again.','no-speech':'Heard nothing. Tap the button again and speak straight away.','audio-capture':'No microphone found. Check your headset is connected.','network':'Listening needs a connection here and could not reach it.','aborted':''}[e.error];if(m!==undefined)status(m||'Stopped.',!!m);else status('Listening problem: '+e.error,true);if(opts&&opts.err)opts.err(e.error);};
+  r.onstart=function(){status('🎤 Listening… speak now');};
+  r.onspeechend=function(){status('Got it, working out what you said…');};
   r.onend=function(){if(opts&&opts.end)opts.end();};
   try{r.start();log('listening…');}catch(e){log('could not start: '+e.message);}
 }
@@ -125,9 +129,9 @@ $('r1').onclick=function(){var b=$('r1');b.classList.add('rec');
     if(n===null){$('rout').innerHTML='<span class="bad">Could not read a number</span>';$('rnote').textContent='Heard: “'+t+'”';return;}
     $('rout').textContent=n;$('rnote').textContent='Heard: “'+t+'”. Reading it back…';
     var f=parseFloat(n);var odd=(f>40||f<0);
-    speak((odd?'That looks unusual. ':'')+spellReading(n)+'. Correct?',function(){
-      listen(function(a){var c=choiceOf(a)||a.toLowerCase();var yes=/^(yes|yeah|yep|correct|right)/.test(c.toLowerCase()),chg=/(change|no|wrong|repeat)/.test(c.toLowerCase());
-        $('rnote').textContent=yes?'Confirmed: '+n:chg?'Change asked for. Say the reading again.':'Heard “'+a+'”. Say yes or change.';log('confirm: '+(yes?'yes':chg?'change':'unclear')+' ('+a+')');});});},
+    var yes=function(){$('rnote').textContent='Confirmed: '+n;status('Confirmed: '+n);$('rconf').innerHTML='';log('confirm: yes');},chg=function(){$('rnote').textContent='Change asked for. Tap the microphone and say it again.';$('rconf').innerHTML='';log('confirm: change');};
+    var box=$('rconf');box.innerHTML='';var by=document.createElement('button');by.className='p';by.textContent='Yes, correct';by.onclick=function(){if(TTS)TTS.cancel();yes();};var bc=document.createElement('button');bc.textContent='Change';bc.onclick=function(){if(TTS)TTS.cancel();chg();};var bv=document.createElement('button');bv.textContent='🎤 Say yes or change';bv.onclick=function(){listen(function(a){var l=a.toLowerCase();if(/^(yes|yeah|yep|correct|right)/.test(l))yes();else if(/(change|no|wrong|repeat)/.test(l))chg();else{$('rnote').textContent='Heard “'+a+'”. Say yes or change.';}});};box.appendChild(by);box.appendChild(bc);box.appendChild(bv);
+    speak((odd?'That looks unusual. ':'')+spellReading(n)+'. Correct?');},
   {end:function(){b.classList.remove('rec')}});};
 /* ---------- serial numbers ---------- */
 var NATO={alpha:'A',alfa:'A',bravo:'B',charlie:'C',delta:'D',echo:'E',foxtrot:'F',golf:'G',hotel:'H',india:'I',juliet:'J',juliett:'J',kilo:'K',lima:'L',mike:'M',november:'N',oscar:'O',papa:'P',quebec:'Q',romeo:'R',sierra:'S',tango:'T',uniform:'U',victor:'V',whiskey:'W',xray:'X',yankee:'Y',zulu:'Z'};
